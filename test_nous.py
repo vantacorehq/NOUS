@@ -1,10 +1,12 @@
 import os, sys, tempfile, unittest
+from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from nous.ledger import Ledger
 from nous.report import analyze, LIT, DRIFT, DARK
 from nous.claims import judge, claim_hash
 from nous.gate import evaluate
 from nous.units import split
+from nous.ledger import GENESIS
 
 SRC = "def transfer(amount, account):\n    if amount > account.balance:\n        raise ValueError('overdraft')\n    account.balance -= amount\n\ndef audit(log):\n    return [l for l in log if l.flagged]\n"
 GOOD = "transfer refuses any amount larger than account balance by raising ValueError for overdraft, otherwise it subtracts amount from account.balance"
