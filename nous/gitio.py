@@ -2,6 +2,7 @@
 import os
 import re
 import subprocess
+import stat
 
 from .units import EXTS
 
@@ -69,9 +70,10 @@ def read(root, path):
             raise ValueError(f"source path escapes repository root: {path}")
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(resolved, flags)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise ValueError(f"tracked source is not a regular file: {path}")
         with os.fdopen(fd, "rb") as stream:
-            if not os.path.isfile(resolved):
-                raise ValueError(f"tracked source is not a regular file: {path}")
             raw = stream.read(MAX_SOURCE_BYTES + 1)
         if len(raw) > MAX_SOURCE_BYTES:
             raise ValueError(f"source file exceeds the 1 MiB analysis limit: {path}")
