@@ -20,7 +20,7 @@ def judge(code, claim, used=frozenset()):
         return False, "explanation too short — say what it does, why, and what breaks it (>= 12 words)"
     ids = idents(code)
     need = min(2, len(ids))
-    hit = {i for i in ids if re.search(r"\\b" + re.escape(i) + r"\\b", claim)}
+    hit = {i for i in ids if re.search(r"\b" + re.escape(i) + r"\b", claim)}
     if len(hit) < need:
         return False, f"your explanation never touches the code; mention >= {need} of: {sorted(ids)[:6]}"
     if claim_hash(claim) in used:
