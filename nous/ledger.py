@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 
 try:
     import fcntl
@@ -184,6 +185,12 @@ class Ledger:
                 return False, f"entry {index}: invalid source line count"
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", entry["ts"]):
                 return False, f"entry {index}: invalid timestamp"
+            try:
+                datetime.strptime(entry["ts"], "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                return False, f"entry {index}: invalid timestamp"
+            if len(entry["claim"].split()) < 12:
+                return False, f"entry {index}: claim is too short"
             body = {key: value for key, value in entry.items() if key != "hash"}
             if body["prev"] != prev:
                 return False, f"entry {index}: chain broken (history was rewritten)"
