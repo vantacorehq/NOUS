@@ -144,7 +144,7 @@ class T(unittest.TestCase):
     def test_ledger_reports_truncated_or_malformed_line(self):
         os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
         with open(self.led.path, "w", encoding="utf-8") as stream:
-            stream.write('{"v": 1}\\n{"broken":\\n')
+            stream.write('{"v": 1}\n{"broken":\n')
         ok, message = self.led.verify()
         self.assertFalse(ok)
         self.assertIn("invalid JSON", message)
@@ -168,7 +168,7 @@ class T(unittest.TestCase):
     def test_append_refuses_to_extend_corrupt_ledger(self):
         os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
         with open(self.led.path, "w", encoding="utf-8") as stream:
-            stream.write("{}\\n")
+            stream.write("{}\n")
         with self.assertRaisesRegex(ValueError, "invalid ledger"):
             self.led.append(self.unit("transfer"), "reviewer", GOOD)
 
