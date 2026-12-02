@@ -97,5 +97,45 @@ class T(unittest.TestCase):
         self.assertFalse(evaluate(self.d, analyze(self.d, self.led), 100, [("core/*", 100)]))
 
 
+
+    def test_ledger_reports_truncated_or_malformed_line(self):
+        os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
+        with open(self.led.path, "w", encoding="utf-8") as stream:
+            stream.write('{"v": 1}\\n{"broken":\\n')
+        ok, message = self.led.verify()
+        self.assertFalse(ok)
+        self.assertIn("invalid JSON", message)
+
+    def test_signed_ledger_requires_key_for_verification(self):
+        with patch.dict(os.environ, {"NOUS_KEY": "test-secret"}, clear=False):
+            self.led.append(self.unit("transfer"), "reviewer", GOOD)
+        with patch.dict(os.environ, {}, clear=True):
+            ok, message = self.led.verify()
+        self.assertFalse(ok)
+        self.assertIn("NOUS_KEY is required", message)
+
+    def test_signed_ledger_rejects_wrong_key(self):
+        with patch.dict(os.environ, {"NOUS_KEY": "first-secret"}, clear=False):
+            self.led.append(self.unit("transfer"), "reviewer", GOOD)
+        with patch.dict(os.environ, {"NOUS_KEY": "wrong-secret"}, clear=False):
+            ok, message = self.led.verify()
+        self.assertFalse(ok)
+        self.assertIn("signature invalid", message)
+
+    def test_append_refuses_to_extend_corrupt_ledger(self):
+        os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
+        with open(self.led.path, "w", encoding="utf-8") as stream:
+            stream.write("{}\\n")
+        with self.assertRaisesRegex(ValueError, "invalid ledger"):
+            self.led.append(self.unit("transfer"), "reviewer", GOOD)
+
+    def test_external_judge_never_uses_shell(self):
+        with patch.dict(os.environ, {"NOUS_JUDGE": "python -m judge_plugin"}, clear=False):
+            with patch("nous.claims.subprocess.run") as run:
+                run.return_value.returncode = 0
+                self.assertTrue(judge(self.unit("transfer").text, GOOD)[0])
+                self.assertIs(run.call_args.kwargs["shell"], False)
+                self.assertEqual(run.call_args.args[0], ["python", "-m", "judge_plugin"])
+
 if __name__ == "__main__":
     unittest.main()
