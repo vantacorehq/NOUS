@@ -81,6 +81,15 @@ class T(unittest.TestCase):
             self.assertEqual(main(["gate", "--min", "nan"]), 2)
             self.assertEqual(main(["gate", "--critical", "core/*=inf"]), 2)
 
+    def test_standalone_source_tree_is_scanned_without_parent_git_discovery(self):
+        self.assertEqual(gitio.tracked(self.d), ["core/pay.py"])
+
+    def test_git_repository_enumeration_failure_fails_closed(self):
+        os.makedirs(os.path.join(self.d, ".git"), exist_ok=True)
+        with patch("nous.gitio.git", return_value=(128, "")):
+            with self.assertRaisesRegex(ValueError, "cannot enumerate tracked source files"):
+                gitio.tracked(self.d)
+
     def test_changed_files_fails_when_base_ref_cannot_be_resolved(self):
         with patch("nous.gitio.git", side_effect=[(128, ""), (128, "")]):
             with self.assertRaisesRegex(ValueError, "cannot diff against base ref"):
