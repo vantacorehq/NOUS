@@ -6,6 +6,11 @@ import os
 import re
 import time
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback keeps single-writer behavior
+    fcntl = None
+
 from .claims import claim_hash
 
 GENESIS = "0" * 64
@@ -34,14 +39,10 @@ class Ledger:
         if os.path.exists(self.path) and not os.path.isfile(self.path):
             raise ValueError("ledger path is not a regular file")
 
-    def entries(self):
-        self._check_paths()
-        if not os.path.exists(self.path):
-            return []
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(self.path, flags)
+    def _read_entries_fd(self, fd):
+        os.lseek(fd, 0, os.SEEK_SET)
         result = []
-        with os.fdopen(fd, "r", encoding="utf-8") as stream:
+        with os.fdopen(os.dup(fd), "r", encoding="utf-8") as stream:
             for line_number, line in enumerate(stream, 1):
                 if not line.strip():
                     continue
@@ -54,11 +55,25 @@ class Ledger:
                 result.append(entry)
         return result
 
+    def entries(self):
+        self._check_paths()
+        if not os.path.exists(self.path):
+            return []
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(self.path, flags)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_SH)
+            return self._read_entries_fd(fd)
+        finally:
+            os.close(fd)
+
     def used_claims(self):
-        ok, message = self.verify()
+        entries = self.entries()
+        ok, message = self._verify_entries(entries)
         if not ok:
             raise ValueError(f"invalid ledger: {message}")
-        return {entry["claim_hash"] for entry in self.entries()}
+        return {entry["claim_hash"] for entry in entries}
 
     def append(self, unit, who, claim):
         self._check_paths()
@@ -72,41 +87,50 @@ class Ledger:
             raise ValueError("unit identity must be a SHA-256 digest")
         if not isinstance(unit.key, str) or not unit.key or not isinstance(unit.loc, int) or isinstance(unit.loc, bool) or unit.loc < 1:
             raise ValueError("unit metadata is invalid")
-        try:
-            existing = self.entries()
-        except (OSError, UnicodeError, ValueError) as exc:
-            raise ValueError(f"refusing to append to invalid ledger: {exc}") from exc
-        ok, message = self.verify()
-        if not ok:
-            raise ValueError(f"refusing to append to invalid ledger: {message}")
-        body = {
-            "v": 1,
-            "unit": unit.id,
-            "key": unit.key,
-            "loc": unit.loc,
-            "who": who,
-            "claim": claim,
-            "claim_hash": claim_hash(claim),
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "prev": existing[-1]["hash"] if existing else GENESIS,
-        }
-        secret = os.environ.get("NOUS_KEY")
-        if secret:
-            body["sig"] = hmac.new(secret.encode(), _canon(body), hashlib.sha256).hexdigest()
-        body["hash"] = hashlib.sha256(_canon(body)).hexdigest()
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        return body
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                existing = self._read_entries_fd(fd)
+            except (OSError, UnicodeError, ValueError) as exc:
+                raise ValueError(f"refusing to append to invalid ledger: {exc}") from exc
+            ok, message = self._verify_entries(existing)
+            if not ok:
+                raise ValueError(f"refusing to append to invalid ledger: {message}")
+
+            body = {
+                "v": 1,
+                "unit": unit.id,
+                "key": unit.key,
+                "loc": unit.loc,
+                "who": who,
+                "claim": claim,
+                "claim_hash": claim_hash(claim),
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "prev": existing[-1]["hash"] if existing else GENESIS,
+            }
+            secret = os.environ.get("NOUS_KEY")
+            if secret:
+                body["sig"] = hmac.new(secret.encode(), _canon(body), hashlib.sha256).hexdigest()
+            body["hash"] = hashlib.sha256(_canon(body)).hexdigest()
+            with os.fdopen(os.dup(fd), "a", encoding="utf-8", newline="\n") as stream:
+                stream.write(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            return body
+        finally:
+            os.close(fd)
 
     def verify(self):
         try:
             entries = self.entries()
         except (OSError, UnicodeError, ValueError) as exc:
             return False, f"ledger cannot be read: {exc}"
+        return self._verify_entries(entries)
+
+    def _verify_entries(self, entries):
         prev = GENESIS
         secret = os.environ.get("NOUS_KEY")
         for index, entry in enumerate(entries, 1):
