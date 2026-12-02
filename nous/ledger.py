@@ -8,10 +8,33 @@ import time
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - Windows fallback keeps single-writer behavior
+except ImportError:  # pragma: no cover - exercised on Windows
     fcntl = None
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None
+else:
+    msvcrt = None
 
 from .claims import claim_hash
+
+
+def _lock_fd(fd, exclusive):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+    elif msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        mode = msvcrt.LK_LOCK if exclusive else msvcrt.LK_RLCK
+        msvcrt.locking(fd, mode, 1)
+
+
+def _unlock_fd(fd):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    elif msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 GENESIS = "0" * 64
 
@@ -62,11 +85,13 @@ class Ledger:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags)
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_SH)
+            _lock_fd(fd, exclusive=False)
             return self._read_entries_fd(fd)
         finally:
-            os.close(fd)
+            try:
+                _unlock_fd(fd)
+            finally:
+                os.close(fd)
 
     def used_claims(self):
         entries = self.entries()
@@ -90,8 +115,7 @@ class Ledger:
         flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags, 0o600)
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+            _lock_fd(fd, exclusive=True)
             try:
                 existing = self._read_entries_fd(fd)
             except (OSError, UnicodeError, ValueError) as exc:
@@ -121,7 +145,10 @@ class Ledger:
                 os.fsync(stream.fileno())
             return body
         finally:
-            os.close(fd)
+            try:
+                _unlock_fd(fd)
+            finally:
+                os.close(fd)
 
     def verify(self):
         try:
