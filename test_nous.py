@@ -16,6 +16,9 @@ GOOD2 = "audit returns every entry from log whose flagged attribute is truthy, a
 
 class T(unittest.TestCase):
     def setUp(self):
+        self._judge_env = patch.dict(os.environ, {"NOUS_JUDGE": ""})
+        self._judge_env.start()
+        self.addCleanup(self._judge_env.stop)
         self.d = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.d, "core"))
         self.f = os.path.join(self.d, "core", "pay.py")
@@ -86,7 +89,7 @@ class T(unittest.TestCase):
     def test_oversized_source_is_not_silently_skipped(self):
         path = os.path.join(self.d, "core", "large.py")
         with open(path, "w", encoding="utf-8") as stream:
-            stream.write("x" * 1_000_001)
+            stream.write("x" * 1_048_577)
         with self.assertRaisesRegex(ValueError, "1 MiB analysis limit"):
             gitio.read(self.d, "core/large.py")
 
