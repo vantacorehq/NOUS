@@ -44,7 +44,7 @@ nous --version
 For local development:
 
 ```sh
-python -m pip install -e .
+python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
