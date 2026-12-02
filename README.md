@@ -1,132 +1,143 @@
 <p align="center">
-  <img src="banner.svg" alt="NOUS — the ledger of human understanding" width="100%">
+  <img src="banner.svg" alt="NOUS — human comprehension ledger" width="100%">
 </p>
 
-<h3 align="center">NO UNDERSTANDING · NO MERGE</h3>
+# NOUS — Human Comprehension Ledger
 
-<p align="center">
-  <img src="https://img.shields.io/badge/python-3.9%2B-f5c542?style=for-the-badge" alt="Python 3.9+">
-  <img src="https://img.shields.io/badge/runtime_dependencies-0-f5c542?style=for-the-badge" alt="Zero runtime dependencies">
-  <img src="https://img.shields.io/badge/license-MIT-f5c542?style=for-the-badge" alt="MIT license">
-</p>
+**A tamper-evident review ledger and CI gate for Python code.**
 
-NOUS is a command-line tool that tracks whether people have explained the code
-they own. It records attestations against stable code-unit identities, detects
-when code changes, and can enforce comprehension thresholds in CI.
+NOUS tracks which supported code units have a recorded human explanation, which units changed after review, and which have never been reviewed. It makes that review state visible and can block a change when new or modified units remain unexplained.
 
-## Why it exists
+It complements tests and static analysis; it does not replace either.
 
-Passing tests does not prove that a team understands the code it ships.
-NOUS makes explanations reviewable artifacts rather than informal assumptions.
+## What it measures
 
-## How it works
+| State | Meaning |
+|---|---|
+| **Lit** | The current unit has a matching ledger entry |
+| **Drift** | The path-qualified unit exists in the ledger, but its source identity changed |
+| **Dark** | No ledger entry exists for the current unit |
 
-1. **Discover units.** Source files are split into functions, methods and other
-   supported code units. Each unit receives an identity derived from normalized
-   source text.
-2. **Explain a unit.** A reviewer records what the unit does, why it exists and
-   what could break it. The built-in check rejects short, generic or duplicated
-   explanations.
-3. **Keep an append-only record.** Entries are stored in `.nous/ledger.jsonl`,
-   linked by SHA-256 hashes and optionally authenticated with HMAC-SHA256.
-4. **Detect drift.** Editing a unit invalidates its prior attestation; moving
-   unchanged code preserves its identity.
-5. **Gate changes.** CI can enforce global coverage, critical-path coverage and
-   attestations for newly changed units.
+Coverage is weighted by non-blank source lines, not by the number of functions. Empty analysis is reported as 0% and fails the gate rather than passing vacuously.
 
-<p align="center"><img src="pipeline.svg" width="100%" alt="NOUS workflow"></p>
+## Supported source
+
+The current parser uses Python's standard-library AST and analyzes:
+
+- Top-level synchronous and asynchronous functions
+- Methods declared directly in classes, including nested classes
+- Decorators as part of the unit identity
+
+Nested functions are covered by their enclosing function to avoid overlapping coverage. Only `.py`, `.pyw`, and `.pyi` files are analyzed. Other languages are not currently parsed and are not counted as reviewed.
+
+Syntax errors, unreadable tracked source, and source files larger than 1 MiB fail analysis instead of silently disappearing from the report.
 
 ## Install
 
-NOUS has no runtime dependencies and supports Python 3.9 or newer.
+Python 3.9 or newer:
 
-```bash
+```sh
 python -m pip install .
-nous --help
+nous --version
 ```
 
-For a source checkout:
+For local development:
 
-```bash
+```sh
 python -m pip install -e .
-python -m unittest discover -v
+python -m pytest -q
 ```
 
-## Commands
+NOUS has no runtime dependencies. Setuptools is used only to build and install the package.
 
-Run commands from the repository being analyzed, or pass its path with `-C`.
+## Quick start
 
-```bash
-nous -C . status
-nous -C . status --json
-nous -C . dark --top 25
-nous -C . vouch path/to/module.py::function_name
-nous -C . verify
-nous -C . gate --min 80 --critical 'src/payments/*=100'
-nous -C . map --out nous-map.svg
+Run these commands from the repository you want to review:
+
+```sh
+nous status
+nous dark --top 25
+nous vouch src/wallet.py::Wallet.debit
+nous verify
+nous gate --min 60
+nous map --out nous-map.svg
 ```
 
-The exact unit key is shown by `nous dark`. Use that key with `nous vouch`.
+- `status` shows lit, drifted, dark, and single-reviewer units.
+- `dark` lists the largest dark or drifted units.
+- `vouch` prints the unit and prompts for an explanation. A claim must be substantive, reference identifiers from the code, and not duplicate an earlier claim.
+- `verify` checks the ledger hash chain and any available HMAC signatures.
+- `gate` checks global coverage, optional critical-path thresholds, and optionally all units changed since a base ref.
+- `map` exports a visual coverage map.
+
+Use a path-qualified key exactly as printed by `nous dark`. For example:
+
+```sh
+nous vouch nous/ledger.py::Ledger.append \
+  --message "append writes a JSONL entry, hashes the canonical fields, and links the previous entry"
+```
+
+The built-in claim check is a heuristic anti-rubber-stamp filter, not proof that a person truly understands the code. For stronger review, configure `NOUS_JUDGE` with a trusted command that reads a JSON object containing `code` and `claim` from stdin and exits 0 only when the claim passes its review.
 
 ## CI gate
 
-```bash
-nous gate --min 80 --critical 'src/payments/*=100' --since origin/main
+The repository includes a composite GitHub Action. In a workflow in the same repository:
+
+```yaml
+name: NOUS
+on: [pull_request]
+
+jobs:
+  comprehension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          min: "60"
+          base: "origin/${{ github.base_ref }}"
+          critical: |
+            nous/ledger.py=100
+            nous/claims.py=100
 ```
 
-The gate fails when the ledger is invalid, coverage is below the configured
-threshold, a critical path misses its bar, or newly introduced units have no
-attestation. The built-in explanation check is a lightweight heuristic, not a
-proof that a reviewer truly understands the code.
+The action installs the package and runs `nous gate`. The base ref must be fetched; the gate fails if it cannot calculate the diff. Pin third-party actions and reusable actions to versions reviewed by your team.
 
-## External interrogator
+## Ledger and integrity
 
-Set `NOUS_JUDGE` to an executable and its arguments. NOUS passes a JSON object
-containing `code` and `claim` on standard input. The process must exit with
-status zero to accept the explanation.
+Entries are stored in `.nous/ledger.jsonl`. Each entry includes the unit identity, path-qualified key, reviewer attribution, explanation, timestamp, previous-entry hash, and current hash.
 
-```bash
-NOUS_JUDGE="python -m my_team_reviewer" nous vouch src/core.py::transfer
-```
+- The hash chain detects accidental edits and partial rewrites.
+- Set `NOUS_KEY` to add HMAC-SHA256 signatures. Keep the key outside the repository and provide it only to trusted CI jobs.
+- Reviewer attribution comes from the local Git email, falling back to the current user name; it is not identity verification.
+- Use one writer per ledger. Concurrent writers and distributed merge conflict resolution are not implemented.
 
-The command is parsed as an argument vector and launched without a shell.
-It has a 30-second timeout. Do not put secrets in the command line.
-
-## Ledger integrity and signing
-
-By default, entries are hash-chained. To authenticate them, set a stable
-`NOUS_KEY` before both writing and verifying:
-
-```bash
-export NOUS_KEY="use-a-long-random-secret-from-your-secret-manager"
-nous vouch src/core.py::transfer
-nous verify
-```
-
-When `NOUS_KEY` is set, every entry must carry a valid HMAC signature. A
-signed ledger cannot be verified without the key, and an unsigned entry cannot
-be appended to a signed chain. Keep the key outside the repository and CI logs.
-
-The ledger is designed for a single writer per repository at a time. Do not run
-concurrent `vouch` operations against the same ledger from multiple processes.
+A hash chain without an HMAC key is tamper-evident, not tamper-proof: someone able to rewrite the entire file can recompute the chain. HMAC signatures make unauthorized rewrites detectable while the key remains secret.
 
 ## Configuration
 
-- `NOUS_KEY`: optional HMAC key for ledger authenticity.
-- `NOUS_JUDGE`: optional external explanation reviewer command.
+| Environment variable | Purpose |
+|---|---|
+| `NOUS_KEY` | Optional HMAC-SHA256 signing key |
+| `NOUS_JUDGE` | Optional trusted external claim checker |
 
-## Limitations
+Gate thresholds are percentages from 0 to 100. Invalid, non-finite, or unresolved configuration fails closed.
 
-- Unit discovery depends on the language parsers supported by the current
-  release; it is not a universal parser for every programming language.
-- The built-in claim check is heuristic. Use an external reviewer for stronger
-  policy or domain-specific checks.
-- Hash chaining detects edits and reordering, but without HMAC it does not
-  authenticate who created an entry.
-- The ledger is append-only by convention and integrity checks, not a
-  tamper-proof storage service. Protect repository write access and backups.
-- A single writer is supported; cross-process concurrent appends are not
-  coordinated.
+## Development
+
+```sh
+python -m compileall -q nous test_nous.py
+python -m pytest -q
+python -m nous --help
+```
+
+The tests cover unit identity, decorators, class methods, ledger integrity, drift, gate thresholds, invalid Git base refs, and fail-closed source handling.
+
+## Project principles
+
+See [MANIFESTO.md](MANIFESTO.md) for the design principles and [PROTOCOL.md](PROTOCOL.md) for the ledger format.
 
 ## License
 
