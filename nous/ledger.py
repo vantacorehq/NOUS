@@ -11,7 +11,7 @@ GENESIS = "0" * 64
 
 
 def _canon(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 class Ledger:
@@ -79,7 +79,9 @@ class Ledger:
                 return False, f"entry {index}: required fields missing"
             if entry.get("v") != 1:
                 return False, f"entry {index}: unsupported format version"
-            if not isinstance(entry.get("hash"), str) or len(entry["hash"]) != 64:
+            if not isinstance(entry.get("claim"), str) or not isinstance(entry.get("claim_hash"), str):
+                return False, f"entry {index}: invalid claim fields"
+            if not isinstance(entry.get("prev"), str) or not isinstance(entry.get("hash"), str) or len(entry["hash"]) != 64:
                 return False, f"entry {index}: invalid hash field"
             body = {key: value for key, value in entry.items() if key != "hash"}
             if body["prev"] != prev:
