@@ -5,7 +5,6 @@ its proof. The path-qualified key detects edits and makes drift actionable.
 """
 import ast
 import hashlib
-import os
 from dataclasses import dataclass
 
 # NOUS currently parses Python with the standard-library AST. Other language
