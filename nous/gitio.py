@@ -1,54 +1,68 @@
-"""Thin, dependency-free git + filesystem access."""
+"""Thin, fail-closed git and filesystem access."""
 import os
 import subprocess
+
 from .units import EXTS
 
-SKIP_DIRS = {".git", ".nous", "node_modules", "venv", ".venv", "__pycache__", "dist", "build"}
+MAX_SOURCE_BYTES = 1_000_000
+SKIP_DIRS = {
+    ".git", ".nous", "node_modules", "venv", ".venv",
+    "__pycache__", "dist", "build", ".tox", ".mypy_cache",
+}
 
 
 def git(root, *args):
-    r = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
-    return r.returncode, r.stdout
+    result = subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, result.stdout
 
 
 def tracked(root):
-    code, out = git(root, "ls-files")
-    paths = out.splitlines() if code == 0 and out.strip() else _walk(root)
-    return sorted(p for p in paths if os.path.splitext(p)[1] in EXTS)
+    code, output = git(root, "ls-files")
+    paths = output.splitlines() if code == 0 and output.strip() else _walk(root)
+    return sorted(path for path in paths if os.path.splitext(path)[1].lower() in EXTS)
 
 
 def _walk(root):
-    for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
-        for f in files:
-            yield os.path.relpath(os.path.join(d, f), root)
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = [name for name in dirs if name not in SKIP_DIRS]
+        for filename in files:
+            yield os.path.relpath(os.path.join(directory, filename), root)
 
 
 def read(root, path):
-    p = os.path.join(root, path)
+    source_path = os.path.join(root, path)
     try:
-        if os.path.getsize(p) > 1_000_000:
-            return None
-        with open(p, encoding="utf-8") as fh:
-            return fh.read()
-    except (OSError, UnicodeDecodeError):
-        return None
+        size = os.path.getsize(source_path)
+        if size > MAX_SOURCE_BYTES:
+            raise ValueError(
+                f"source file exceeds the {MAX_SOURCE_BYTES}-byte analysis limit: {path}"
+            )
+        with open(source_path, encoding="utf-8") as stream:
+            return stream.read()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"cannot read tracked source file {path}: {error}") from error
 
 
 def identity(root):
-    code, out = git(root, "config", "user.email")
-    return out.strip() if code == 0 and out.strip() else os.environ.get("USER", "unknown")
+    code, output = git(root, "config", "user.email")
+    return output.strip() if code == 0 and output.strip() else os.environ.get("USER", "unknown")
 
 
 def changed_files(root, base):
-    code, out = git(root, "diff", "--name-only", f"{base}...HEAD")
+    code, output = git(root, "diff", "--name-only", f"{base}...HEAD")
     if code != 0:
-        code, out = git(root, "diff", "--name-only", base)
+        code, output = git(root, "diff", "--name-only", base)
     if code != 0:
         raise ValueError(f"cannot diff against base ref {base!r}; fetch the ref and retry")
-    return out.splitlines()
+    return output.splitlines()
 
 
 def show(root, ref, path):
-    code, out = git(root, "show", f"{ref}:{path}")
-    return out if code == 0 else None
+    code, output = git(root, "show", f"{ref}:{path}")
+    return output if code == 0 else None
