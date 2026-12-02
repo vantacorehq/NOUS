@@ -168,5 +168,15 @@ class T(unittest.TestCase):
                 self.assertIs(run.call_args.kwargs["shell"], False)
                 self.assertEqual(run.call_args.args[0], ["python", "-m", "judge_plugin"])
 
+
+    def test_analysis_fails_closed_on_tampered_ledger(self):
+        self.led.append(self.unit("transfer"), "reviewer", GOOD)
+        with open(self.led.path, encoding="utf-8") as stream:
+            data = stream.read().replace('"who": "reviewer"', '"who": "attacker"')
+        with open(self.led.path, "w", encoding="utf-8") as stream:
+            stream.write(data)
+        with self.assertRaisesRegex(ValueError, "ledger integrity check failed"):
+            analyze(self.d, self.led)
+
 if __name__ == "__main__":
     unittest.main()
