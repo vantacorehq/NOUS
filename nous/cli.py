@@ -25,7 +25,9 @@ def _safe_analyze(root, led):
 
 
 def cmd_status(a, root, led):
-    rep = analyze(root, led)
+    rep = _safe_analyze(root, led)
+    if rep is None:
+        return 2
     if a.json:
         print(json.dumps({"coverage": rep.coverage, "lit": len(rep.by_state(LIT)),
                           "drift": len(rep.by_state(DRIFT)), "dark": len(rep.by_state(DARK)),
@@ -43,7 +45,9 @@ def cmd_dark(a, root, led):
     if a.top < 1:
         print("--top must be at least 1", file=sys.stderr)
         return 2
-    rep = analyze(root, led)
+    rep = _safe_analyze(root, led)
+    if rep is None:
+        return 2
     rows = rep.by_state(DARK) + rep.by_state(DRIFT)
     rows.sort(key=lambda r: -r.unit.loc)
     for r in rows[: a.top]:
@@ -114,8 +118,11 @@ def cmd_verify(a, root, led):
 
 
 def cmd_map(a, root, led):
+    rep = _safe_analyze(root, led)
+    if rep is None:
+        return 2
     with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write(render(analyze(root, led)))
+        fh.write(render(rep))
     print(f"wrote {a.out}")
     return 0
 
