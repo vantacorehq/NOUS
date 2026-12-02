@@ -160,6 +160,21 @@ class T(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("invalid JSON", message)
 
+    def test_ledger_refuses_symlinked_directory_and_file(self):
+        outside_dir = tempfile.mkdtemp()
+        os.symlink(outside_dir, self.led.dir)
+        with self.assertRaisesRegex(ValueError, "symlinked .nous directory"):
+            self.led.append(self.unit("transfer"), "reviewer", GOOD)
+        os.unlink(self.led.dir)
+
+        os.makedirs(self.led.dir, exist_ok=True)
+        outside_file = os.path.join(outside_dir, "ledger.jsonl")
+        with open(outside_file, "w", encoding="utf-8") as stream:
+            stream.write("")
+        os.symlink(outside_file, self.led.path)
+        with self.assertRaisesRegex(ValueError, "symlinked ledger file"):
+            self.led.append(self.unit("transfer"), "reviewer", GOOD)
+
     def test_signed_ledger_requires_key_for_verification(self):
         with patch.dict(os.environ, {"NOUS_KEY": "test-secret"}, clear=False):
             self.led.append(self.unit("transfer"), "reviewer", GOOD)
