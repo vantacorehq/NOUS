@@ -2,10 +2,12 @@ import os, sys, tempfile, unittest
 from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from nous.ledger import Ledger
-from nous.report import analyze, LIT, DRIFT, DARK
+from nous.report import analyze, LIT, DRIFT, DARK, Report
 from nous.claims import judge, claim_hash
 from nous.gate import evaluate
 from nous.units import split
+from nous import gitio
+from nous.cli import main
 from nous.ledger import GENESIS
 
 SRC = "def transfer(amount, account):\n    if amount > account.balance:\n        raise ValueError('overdraft')\n    account.balance -= amount\n\ndef audit(log):\n    return [l for l in log if l.flagged]\n"
@@ -58,6 +60,28 @@ class T(unittest.TestCase):
     def test_invalid_python_fails_closed(self):
         with self.assertRaises(SyntaxError):
             split("broken.py", "def broken(:\n    pass\n")
+
+    def test_empty_analysis_has_zero_coverage_and_fails_gate(self):
+        report = Report([])
+        self.assertEqual(report.coverage, 0.0)
+        self.assertTrue(evaluate(self.d, report))
+
+    def test_cli_rejects_non_finite_percentages(self):
+        with patch("sys.stderr"):
+            self.assertEqual(main(["gate", "--min", "nan"]), 2)
+            self.assertEqual(main(["gate", "--critical", "core/*=inf"]), 2)
+
+    def test_changed_files_fails_when_base_ref_cannot_be_resolved(self):
+        with patch("nous.gitio.git", side_effect=[(128, ""), (128, "")]):
+            with self.assertRaisesRegex(ValueError, "cannot diff against base ref"):
+                gitio.changed_files(self.d, "missing-base")
+
+    def test_oversized_source_is_not_silently_skipped(self):
+        path = os.path.join(self.d, "core", "large.py")
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write("x" * 1_000_001)
+        with self.assertRaisesRegex(ValueError, "1 MiB analysis limit"):
+            gitio.read(self.d, "core/large.py")
 
     def test_lifecycle_dark_lit_drift(self):
         self.assertEqual(set(self.states().values()), {DARK})
