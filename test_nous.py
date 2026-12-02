@@ -227,7 +227,7 @@ class T(unittest.TestCase):
         self.led.append(
             unit,
             "reviewer",
-            "This claim records a stable invariant with sufficient supporting evidence.",
+            "This claim records a stable invariant with sufficient supporting evidence for future independent review.",
         )
         entry = self.led.entries()[0]
         entry["ts"] = "2026-99-99T00:00:00Z"
