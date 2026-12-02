@@ -37,6 +37,9 @@ class Report:
 
 
 def analyze(root, ledger):
+    valid, reason = ledger.verify()
+    if not valid:
+        raise ValueError(f"ledger integrity check failed: {reason}")
     es = ledger.entries()
     by_id, by_key = {}, {}
     for e in es:
