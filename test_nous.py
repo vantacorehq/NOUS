@@ -218,6 +218,28 @@ class T(unittest.TestCase):
         self.assertEqual(len(entries), 32)
         self.assertEqual(len({entry["hash"] for entry in entries}), 32)
 
+    def test_verify_rejects_impossible_timestamp_even_with_recomputed_hash(self):
+        import hashlib
+        import json
+        from nous.ledger import _canon
+
+        unit = self.unit("timestamp.py", "timestamp_claim")
+        self.led.append(
+            unit,
+            "reviewer",
+            "This claim records a stable invariant with sufficient supporting evidence.",
+        )
+        entry = self.led.entries()[0]
+        entry["ts"] = "2026-99-99T00:00:00Z"
+        body = {key: value for key, value in entry.items() if key != "hash"}
+        entry["hash"] = hashlib.sha256(_canon(body)).hexdigest()
+        with open(self.led.path, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(entry, sort_keys=True) + "\n")
+
+        ok, message = self.led.verify()
+        self.assertFalse(ok)
+        self.assertIn("invalid timestamp", message)
+
     def test_append_refuses_to_extend_corrupt_ledger(self):
         os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
         with open(self.led.path, "w", encoding="utf-8") as stream:
