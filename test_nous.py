@@ -8,7 +8,6 @@ from nous.gate import evaluate
 from nous.units import split
 from nous import gitio
 from nous.cli import main
-from nous.ledger import GENESIS
 
 SRC = "def transfer(amount, account):\n    if amount > account.balance:\n        raise ValueError('overdraft')\n    account.balance -= amount\n\ndef audit(log):\n    return [l for l in log if l.flagged]\n"
 GOOD = "transfer refuses any amount larger than account balance by raising ValueError for overdraft, otherwise it subtracts amount from account.balance"
