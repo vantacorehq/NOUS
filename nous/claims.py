@@ -1,14 +1,9 @@
-"""The anti-rubber-stamp check.
-
-A claim of understanding must (1) be a real explanation, (2) touch the
-actual code, (3) not be copy-pasted. Plug in a stronger interrogator —
-an LLM, a quiz, a pair-review bot — with NOUS_JUDGE="your-command":
-it receives {"code":..., "claim":...} on stdin and must exit 0 to pass.
-"""
+"""The anti-rubber-stamp check for NOUS attestations."""
 import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 
 KW = set("""self return import from class def none true false elif else while with yield lambda
@@ -25,17 +20,31 @@ def judge(code, claim, used=frozenset()):
         return False, "explanation too short — say what it does, why, and what breaks it (>= 12 words)"
     ids = idents(code)
     need = min(2, len(ids))
-    hit = {i for i in ids if re.search(r"\b" + re.escape(i) + r"\b", claim)}
+    hit = {i for i in ids if re.search(r"\\b" + re.escape(i) + r"\\b", claim)}
     if len(hit) < need:
         return False, f"your explanation never touches the code; mention >= {need} of: {sorted(ids)[:6]}"
     if claim_hash(claim) in used:
         return False, "that exact explanation was already used for another unit"
-    cmd = os.environ.get("NOUS_JUDGE")
-    if cmd:
-        r = subprocess.run(cmd, shell=True, input=json.dumps({"code": code, "claim": claim}),
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            return False, "interrogator rejected the claim: " + (r.stdout or r.stderr).strip()[:300]
+    configured = os.environ.get("NOUS_JUDGE")
+    if configured:
+        try:
+            command = shlex.split(configured)
+            if not command:
+                return False, "NOUS_JUDGE is empty"
+            result = subprocess.run(
+                command,
+                shell=False,
+                input=json.dumps({"code": code, "claim": claim}),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            return False, f"interrogator could not complete: {type(exc).__name__}"
+        if result.returncode != 0:
+            detail = (result.stdout or result.stderr).strip()[:300]
+            return False, "interrogator rejected the claim" + (f": {detail}" if detail else "")
     return True, "ok"
 
 
