@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import sys
 from . import __version__, gitio
@@ -31,6 +32,9 @@ def cmd_status(a, root, led):
 
 
 def cmd_dark(a, root, led):
+    if a.top < 1:
+        print("--top must be at least 1", file=sys.stderr)
+        return 2
     rep = analyze(root, led)
     rows = rep.by_state(DARK) + rep.by_state(DRIFT)
     rows.sort(key=lambda r: -r.unit.loc)
@@ -60,11 +64,25 @@ def cmd_vouch(a, root, led):
 
 
 def cmd_gate(a, root, led):
+    if not math.isfinite(a.min) or not 0 <= a.min <= 100:
+        print("--min must be a finite percentage from 0 to 100", file=sys.stderr)
+        return 2
     crit = []
-    for c in a.critical or []:
-        g, _, p = c.rpartition("=")
-        crit.append((g, float(p)))
-    fails = evaluate(root, analyze(root, led), a.min, crit, a.since)
+    for value in a.critical or []:
+        glob, separator, raw_pct = value.rpartition("=")
+        try:
+            pct = float(raw_pct)
+        except ValueError:
+            pct = math.nan
+        if not separator or not glob or not math.isfinite(pct) or not 0 <= pct <= 100:
+            print(f"invalid --critical value {value!r}; expected GLOB=PCT with PCT from 0 to 100", file=sys.stderr)
+            return 2
+        crit.append((glob, pct))
+    try:
+        fails = evaluate(root, analyze(root, led), a.min, crit, a.since)
+    except ValueError as error:
+        print(f"NOUS gate cannot complete safely: {error}", file=sys.stderr)
+        return 2
     ok, msg = led.verify()
     if not ok:
         fails.insert(0, "ledger integrity: " + msg)
