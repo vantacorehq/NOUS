@@ -4,7 +4,7 @@ import subprocess
 
 from .units import EXTS
 
-MAX_SOURCE_BYTES = 1_000_000
+MAX_SOURCE_BYTES = 1_048_576
 SKIP_DIRS = {
     ".git", ".nous", "node_modules", "venv", ".venv",
     "__pycache__", "dist", "build", ".tox", ".mypy_cache",
@@ -41,7 +41,7 @@ def read(root, path):
         size = os.path.getsize(source_path)
         if size > MAX_SOURCE_BYTES:
             raise ValueError(
-                f"source file exceeds the {MAX_SOURCE_BYTES}-byte analysis limit: {path}"
+                f"source file exceeds the 1 MiB analysis limit: {path}"
             )
         with open(source_path, encoding="utf-8") as stream:
             return stream.read()
