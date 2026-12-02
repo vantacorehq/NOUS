@@ -1,26 +1,16 @@
-"""Split source files into units of understanding.
+"""Split Python source into auditable function and method units.
 
-A unit id is a hash of the function text, so moving a function keeps its
-proof. A unit key is path::name, so editing the body changes the id but
-not the key and the proof becomes drift.
+Identity is based on normalized source text, so moving an unchanged unit keeps
+its proof. The path-qualified key detects edits and makes drift actionable.
 """
+import ast
 import hashlib
-import re
+import os
 from dataclasses import dataclass
 
-# Source extensions gitio will consider. Python is required; the rest are
-# common source suffixes so a mixed repo is walked without crashing.
-EXTS = {
-    ".py", ".pyw", ".pyi",
-    ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
-    ".go", ".rs", ".java", ".kt", ".kts", ".scala",
-    ".c", ".h", ".cc", ".cpp", ".hpp", ".hh", ".cxx",
-    ".cs", ".rb", ".php", ".swift", ".m", ".mm",
-    ".sh", ".bash", ".lua", ".pl", ".r",
-    ".ex", ".exs", ".hs", ".ml", ".sql",
-}
-
-_DEF = re.compile(r"^(?:async\s+def|def)\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+# NOUS currently parses Python with the standard-library AST. Other language
+# suffixes must not be counted as if they had been analyzed.
+EXTS = {".py", ".pyw", ".pyi"}
 
 
 @dataclass
@@ -36,29 +26,44 @@ class Unit:
 
 
 def split(path, src):
-    """Parse top-level functions from src. Other files yield no units."""
+    """Return top-level functions and class methods from one Python file.
+
+    Decorators are part of the unit. Nested functions are covered by their
+    enclosing function rather than double-counted as overlapping units.
+    Syntax errors are raised so a gate cannot silently skip invalid source.
+    """
     if not src:
         return []
+    tree = ast.parse(src, filename=path)
     lines = src.splitlines()
-    starts = [i for i, line in enumerate(lines) if _DEF.match(line)]
     units = []
-    for n, start in enumerate(starts):
-        stop = starts[n + 1] if n + 1 < len(starts) else len(lines)
-        block = lines[start:stop]
-        while block and not block[-1].strip():
-            block.pop()
-        if not block:
-            continue
-        text = "\n".join(block)
-        name = _DEF.match(block[0]).group(1)
-        units.append(Unit(
-            name=name,
-            text=text,
-            loc=len(block),
-            path=path,
-            id=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            key=f"{path}::{name}",
-            start=start + 1,
-            end=start + len(block),
-        ))
+
+    def visit_scope(body, prefix=()):
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                visit_scope(node.body, prefix + (node.name,))
+                continue
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+
+            start = node.lineno
+            if node.decorator_list:
+                start = min(start, *(decorator.lineno for decorator in node.decorator_list))
+            end = node.end_lineno or node.lineno
+            block = lines[start - 1:end]
+            text = "\n".join(block)
+            normalized = "\n".join(line.rstrip() for line in block).strip()
+            name = ".".join(prefix + (node.name,))
+            units.append(Unit(
+                name=name,
+                text=text,
+                loc=sum(1 for line in block if line.strip()),
+                path=path,
+                id=hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+                key=f"{path}::{name}",
+                start=start,
+                end=end,
+            ))
+
+    visit_scope(tree.body)
     return units
