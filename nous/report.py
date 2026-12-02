@@ -19,7 +19,7 @@ class Report:
 
     def _cov(self, rows):
         tot = sum(r.unit.loc for r in rows)
-        return (sum(r.unit.loc for r in rows if r.state == LIT) / tot) if tot else 1.0
+        return (sum(r.unit.loc for r in rows if r.state == LIT) / tot) if tot else 0.0
 
     @property
     def coverage(self):
