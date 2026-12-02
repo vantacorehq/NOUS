@@ -23,8 +23,16 @@ def git(root, *args):
 
 
 def tracked(root):
-    code, output = git(root, "ls-files")
-    paths = output.splitlines() if code == 0 and output.strip() else _walk(root)
+    marker = os.path.join(root, ".git")
+    if os.path.isdir(marker) or os.path.isfile(marker):
+        code, output = git(root, "ls-files")
+        if code != 0:
+            raise ValueError(f"cannot enumerate tracked source files under {root}")
+        paths = output.splitlines()
+    else:
+        # Test fixtures and standalone source folders are intentionally scanned
+        # from disk; do not let Git discover an unrelated parent repository.
+        paths = _walk(root)
     return sorted(path for path in paths if os.path.splitext(path)[1].lower() in EXTS)
 
 
