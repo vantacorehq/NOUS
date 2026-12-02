@@ -223,7 +223,7 @@ class T(unittest.TestCase):
         import json
         from nous.ledger import _canon
 
-        unit = self.unit("timestamp.py", "timestamp_claim")
+        unit = self.unit("transfer")
         self.led.append(
             unit,
             "reviewer",
