@@ -84,12 +84,15 @@ class Ledger:
             return []
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags)
+        locked = False
         try:
             _lock_fd(fd, exclusive=False)
+            locked = True
             return self._read_entries_fd(fd)
         finally:
             try:
-                _unlock_fd(fd)
+                if locked:
+                    _unlock_fd(fd)
             finally:
                 os.close(fd)
 
@@ -114,8 +117,10 @@ class Ledger:
             raise ValueError("unit metadata is invalid")
         flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.path, flags, 0o600)
+        locked = False
         try:
             _lock_fd(fd, exclusive=True)
+            locked = True
             try:
                 existing = self._read_entries_fd(fd)
             except (OSError, UnicodeError, ValueError) as exc:
@@ -146,7 +151,8 @@ class Ledger:
             return body
         finally:
             try:
-                _unlock_fd(fd)
+                if locked:
+                    _unlock_fd(fd)
             finally:
                 os.close(fd)
 
