@@ -44,7 +44,9 @@ def changed_files(root, base):
     code, out = git(root, "diff", "--name-only", f"{base}...HEAD")
     if code != 0:
         code, out = git(root, "diff", "--name-only", base)
-    return out.splitlines() if code == 0 else []
+    if code != 0:
+        raise ValueError(f"cannot diff against base ref {base!r}; fetch the ref and retry")
+    return out.splitlines()
 
 
 def show(root, ref, path):
