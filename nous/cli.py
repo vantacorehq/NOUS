@@ -16,6 +16,14 @@ def _bar(p, n=30):
     return "█" * k + "░" * (n - k)
 
 
+def _safe_analyze(root, led):
+    try:
+        return analyze(root, led)
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"NOUS cannot analyze safely: {error}", file=sys.stderr)
+        return None
+
+
 def cmd_status(a, root, led):
     rep = analyze(root, led)
     if a.json:
@@ -44,7 +52,10 @@ def cmd_dark(a, root, led):
 
 
 def cmd_vouch(a, root, led):
-    hits = [r for r in analyze(root, led).rows if r.unit.key == a.target]
+    rep = _safe_analyze(root, led)
+    if rep is None:
+        return 2
+    hits = [r for r in rep.rows if r.unit.key == a.target]
     if len(hits) != 1:
         print("target must be exactly path::name — see `nous dark`", file=sys.stderr)
         return 2
