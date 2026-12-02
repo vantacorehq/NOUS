@@ -95,6 +95,17 @@ class T(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cannot diff against base ref"):
                 gitio.changed_files(self.d, "missing-base")
 
+    def test_source_reader_rejects_symlinks_and_path_traversal(self):
+        outside = os.path.join(self.d, "outside.py")
+        with open(outside, "w", encoding="utf-8") as stream:
+            stream.write("def secret():\n    return 1\n")
+        link = os.path.join(self.d, "core", "linked.py")
+        os.symlink(outside, link)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            gitio.read(self.d, "core/linked.py")
+        with self.assertRaisesRegex(ValueError, "unsafe source path"):
+            gitio.read(self.d, "../outside.py")
+
     def test_oversized_source_is_not_silently_skipped(self):
         path = os.path.join(self.d, "core", "large.py")
         with open(path, "w", encoding="utf-8") as stream:
