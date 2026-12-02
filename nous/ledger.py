@@ -41,7 +41,10 @@ class Ledger:
 
     def append(self, unit, who, claim):
         os.makedirs(self.dir, exist_ok=True)
-        existing = self.entries()
+        try:
+            existing = self.entries()
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ValueError(f"refusing to append to invalid ledger: {exc}") from exc
         ok, message = self.verify()
         if not ok:
             raise ValueError(f"refusing to append to invalid ledger: {message}")
@@ -70,7 +73,7 @@ class Ledger:
         try:
             entries = self.entries()
         except (OSError, UnicodeError, ValueError) as exc:
-            return False, f"ledger cannot be read: {type(exc).__name__}"
+            return False, f"ledger cannot be read: {exc}"
         prev = GENESIS
         secret = os.environ.get("NOUS_KEY")
         for index, entry in enumerate(entries, 1):
