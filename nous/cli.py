@@ -19,7 +19,7 @@ def _bar(p, n=30):
 def _safe_analyze(root, led):
     try:
         return analyze(root, led)
-    except (OSError, UnicodeError, ValueError) as error:
+    except (OSError, UnicodeError, ValueError, SyntaxError) as error:
         print(f"NOUS cannot analyze safely: {error}", file=sys.stderr)
         return None
 
@@ -93,8 +93,11 @@ def cmd_gate(a, root, led):
             print(f"invalid --critical value {value!r}; expected GLOB=PCT with PCT from 0 to 100", file=sys.stderr)
             return 2
         crit.append((glob, pct))
+    rep = _safe_analyze(root, led)
+    if rep is None:
+        return 2
     try:
-        fails = evaluate(root, analyze(root, led), a.min, crit, a.since)
+        fails = evaluate(root, rep, a.min, crit, a.since)
     except ValueError as error:
         print(f"NOUS gate cannot complete safely: {error}", file=sys.stderr)
         return 2
