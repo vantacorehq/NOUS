@@ -60,6 +60,14 @@ class T(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             split("broken.py", "def broken(:\n    pass\n")
 
+    def test_external_judge_timeout_is_a_rejection(self):
+        from subprocess import TimeoutExpired
+        with patch.dict(os.environ, {"NOUS_JUDGE": "trusted-checker"}):
+            with patch("nous.claims.subprocess.run", side_effect=TimeoutExpired("trusted-checker", 30)):
+                accepted, reason = judge(SRC, GOOD)
+        self.assertFalse(accepted)
+        self.assertIn("could not complete", reason)
+
     def test_empty_analysis_has_zero_coverage_and_fails_gate(self):
         report = Report([])
         self.assertEqual(report.coverage, 0.0)
