@@ -191,6 +191,33 @@ class T(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("signature invalid", message)
 
+    def test_concurrent_appends_preserve_a_single_hash_chain(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from hashlib import sha256
+        from types import SimpleNamespace
+
+        def append_one(index):
+            unit_id = sha256(f"unit-{index}".encode()).hexdigest()
+            unit = SimpleNamespace(
+                id=unit_id,
+                key=f"core/pay.py::unit_{index}",
+                loc=index + 1,
+            )
+            claim = (
+                f"Claim {index} verifies the recorded invariant with "
+                "reproducible evidence and reviewer context."
+            )
+            self.led.append(unit, "reviewer", claim)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(append_one, range(32)))
+
+        ok, message = self.led.verify()
+        self.assertTrue(ok, message)
+        entries = self.led.entries()
+        self.assertEqual(len(entries), 32)
+        self.assertEqual(len({entry["hash"] for entry in entries}), 32)
+
     def test_append_refuses_to_extend_corrupt_ledger(self):
         os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
         with open(self.led.path, "w", encoding="utf-8") as stream:
