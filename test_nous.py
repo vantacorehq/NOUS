@@ -32,32 +32,32 @@ class T(unittest.TestCase):
 
     def test_class_methods_are_qualified_and_nested_functions_are_not_double_counted(self):
         source = (
-            "class Wallet:\\n"
-            "    def debit(self, amount):\\n"
-            "        def check():\\n"
-            "            return amount > 0\\n"
-            "        return check()\\n"
+            "class Wallet:\n"
+            "    def debit(self, amount):\n"
+            "        def check():\n"
+            "            return amount > 0\n"
+            "        return check()\n"
         )
         units = split("wallet.py", source)
         self.assertEqual([unit.name for unit in units], ["Wallet.debit"])
         self.assertEqual(units[0].key, "wallet.py::Wallet.debit")
 
     def test_decorators_are_part_of_the_unit_identity(self):
-        first = split("worker.py", "@cache\\ndef run():\\n    return 1\\n")[0]
-        changed = split("worker.py", "@retry\\ndef run():\\n    return 1\\n")[0]
+        first = split("worker.py", "@cache\ndef run():\n    return 1\n")[0]
+        changed = split("worker.py", "@retry\ndef run():\n    return 1\n")[0]
         self.assertEqual(first.start, 1)
         self.assertIn("@cache", first.text)
         self.assertNotEqual(first.id, changed.id)
 
     def test_identity_ignores_trailing_whitespace_and_loc_counts_nonblank_lines(self):
-        plain = split("worker.py", "def run():\\n    return 1\\n")[0]
-        spaced = split("worker.py", "def run():\\n    return 1   \\n\\n")[0]
+        plain = split("worker.py", "def run():\n    return 1\n")[0]
+        spaced = split("worker.py", "def run():\n    return 1   \n\n")[0]
         self.assertEqual(plain.id, spaced.id)
         self.assertEqual(plain.loc, 2)
 
     def test_invalid_python_fails_closed(self):
         with self.assertRaises(SyntaxError):
-            split("broken.py", "def broken(:\\n    pass\\n")
+            split("broken.py", "def broken(:\n    pass\n")
 
     def test_lifecycle_dark_lit_drift(self):
         self.assertEqual(set(self.states().values()), {DARK})
