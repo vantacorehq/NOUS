@@ -160,6 +160,14 @@ class T(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("invalid JSON", message)
 
+    def test_ledger_rejects_duplicate_json_keys(self):
+        os.makedirs(os.path.dirname(self.led.path), exist_ok=True)
+        with open(self.led.path, "w", encoding="utf-8") as stream:
+            stream.write('{"v": 1, "v": 1}\n')
+        ok, message = self.led.verify()
+        self.assertFalse(ok)
+        self.assertIn("duplicate JSON key", message)
+
     def test_ledger_refuses_symlinked_directory_and_file(self):
         outside_dir = tempfile.mkdtemp()
         os.symlink(outside_dir, self.led.dir)
