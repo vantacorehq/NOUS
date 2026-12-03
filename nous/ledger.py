@@ -44,6 +44,16 @@ def _canon(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+def _unique_json_object(pairs):
+    """Reject duplicate JSON keys instead of accepting parser-dependent meaning."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 class Ledger:
     def __init__(self, root):
         self.dir = os.path.join(root, ".nous")
@@ -71,9 +81,9 @@ class Ledger:
                 if not line.strip():
                     continue
                 try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"ledger line {line_number}: invalid JSON") from exc
+                    entry = json.loads(line, object_pairs_hook=_unique_json_object)
+                except (json.JSONDecodeError, ValueError) as exc:
+                    raise ValueError(f"ledger line {line_number}: invalid JSON: {exc}") from exc
                 if not isinstance(entry, dict):
                     raise ValueError(f"ledger line {line_number}: entry must be an object")
                 result.append(entry)
